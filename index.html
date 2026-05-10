@@ -1,0 +1,375 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Html5QrcodeScanner } from "html5-qrcode";
+
+export default function EAbsensiMIMadinatulUlum() {
+  const [guru, setGuru] = useState("");
+  const [isLogin, setIsLogin] = useState(false);
+  const [namaSiswa, setNamaSiswa] = useState("");
+  const [kelas, setKelas] = useState("");
+  const [siswa, setSiswa] = useState([]);
+  const [absensi, setAbsensi] = useState([]);
+  const [scanId, setScanId] = useState("");
+  const [filter, setFilter] = useState("harian");
+  const scannerRef = useRef(null);
+
+  useEffect(() => {
+    const savedSiswa = JSON.parse(localStorage.getItem("mi_siswa") || "[]");
+    const savedAbsensi = JSON.parse(localStorage.getItem("mi_absensi") || "[]");
+
+    setSiswa(savedSiswa);
+    setAbsensi(savedAbsensi);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("mi_siswa", JSON.stringify(siswa));
+  }, [siswa]);
+
+  useEffect(() => {
+    localStorage.setItem("mi_absensi", JSON.stringify(absensi));
+  }, [absensi]);
+
+  useEffect(() => {
+    if (isLogin && !scannerRef.current) {
+      const scanner = new Html5QrcodeScanner(
+        "reader",
+        {
+          fps: 10,
+          qrbox: {
+            width: 250,
+            height: 250,
+          },
+          rememberLastUsedCamera: true,
+        },
+        false
+      );
+
+      scanner.render(
+        (decodedText) => {
+          setScanId(decodedText);
+          handleScan(decodedText);
+        },
+        (error) => {
+          console.log(error);
+        }
+      );
+
+      scannerRef.current = scanner;
+    }
+
+    return () => {
+      if (scannerRef.current) {
+        scannerRef.current.clear().catch(() => {});
+        scannerRef.current = null;
+      }
+    };
+  }, [isLogin, siswa]);
+
+  const generateId = () => {
+    return "MI-" + Math.random().toString(36).substring(2, 8).toUpperCase();
+  };
+
+  const tambahSiswa = () => {
+    if (!namaSiswa || !kelas) {
+      alert("Lengkapi data siswa");
+      return;
+    }
+
+    const id = generateId();
+
+    const dataBaru = {
+      id,
+      nama: namaSiswa,
+      kelas,
+    };
+
+    setSiswa((prev) => [...prev, dataBaru]);
+
+    setNamaSiswa("");
+    setKelas("");
+
+    alert("Siswa berhasil ditambahkan");
+  };
+
+  const handleScan = (idScan) => {
+    const cari = siswa.find((s) => s.id === idScan);
+
+    if (!cari) {
+      alert("QR / ID tidak ditemukan");
+      return;
+    }
+
+    const now = new Date();
+
+    const sudahAbsen = absensi.find(
+      (a) =>
+        a.id === cari.id &&
+        a.tanggal === now.toLocaleDateString("id-ID")
+    );
+
+    if (sudahAbsen) {
+      alert(`${cari.nama} sudah absen hari ini`);
+      return;
+    }
+
+    const dataAbsen = {
+      id: cari.id,
+      nama: cari.nama,
+      kelas: cari.kelas,
+      tanggal: now.toLocaleDateString("id-ID"),
+      waktu: now.toLocaleTimeString("id-ID"),
+    };
+
+    setAbsensi((prev) => [dataAbsen, ...prev]);
+
+    alert(`Absensi berhasil untuk ${cari.nama}`);
+  };
+
+  const exportCSV = () => {
+    const header = "ID,Nama,Kelas,Tanggal,Waktu\n";
+
+    const rows = absensi
+      .map((a) => `${a.id},${a.nama},${a.kelas},${a.tanggal},${a.waktu}`)
+      .join("\n");
+
+    const csv = header + rows;
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8;",
+    });
+
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "rekap_absensi_mi_madinatul_ulum.csv";
+    link.click();
+  };
+
+  const getFilteredAbsensi = () => {
+    const today = new Date().toLocaleDateString("id-ID");
+
+    if (filter === "harian") {
+      return absensi.filter((item) => item.tanggal === today);
+    }
+
+    if (filter === "mingguan") {
+      return absensi.slice(0, 50);
+    }
+
+    return absensi;
+  };
+
+  if (!isLogin) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-green-400 via-blue-400 to-yellow-300 p-5">
+        <div className="bg-white/90 backdrop-blur-xl shadow-2xl rounded-[30px] p-8 w-full max-w-md border border-white">
+          <div className="text-center mb-8">
+            <div className="text-6xl mb-4">📚</div>
+            <h1 className="text-4xl font-black text-green-700">
+              E-Absensi
+            </h1>
+            <p className="text-yellow-600 font-bold mt-2">
+              MI Madinatul Ulum
+            </p>
+          </div>
+
+          <input
+            type="text"
+            placeholder="Masukkan nama guru"
+            value={guru}
+            onChange={(e) => setGuru(e.target.value)}
+            className="w-full p-4 rounded-2xl border-2 border-green-300 focus:outline-none focus:ring-4 focus:ring-yellow-300 text-lg"
+          />
+
+          <button
+            onClick={() => {
+              if (!guru) {
+                alert("Masukkan nama guru");
+                return;
+              }
+
+              setIsLogin(true);
+            }}
+            className="mt-5 w-full bg-gradient-to-r from-green-500 to-blue-500 text-white py-4 rounded-2xl font-black text-lg shadow-xl hover:scale-105 transition-all duration-300"
+          >
+            Login Guru
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-yellow-100 via-blue-100 to-green-100 p-5">
+      <div className="max-w-7xl mx-auto">
+        <div className="bg-gradient-to-r from-green-500 via-blue-500 to-yellow-400 p-6 rounded-[30px] shadow-2xl text-white mb-6">
+          <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+            <div>
+              <h1 className="text-4xl font-black">E-Absensi QR Code</h1>
+              <p className="mt-2 text-lg">
+                Selamat datang, Guru <span className="font-bold">{guru}</span>
+              </p>
+            </div>
+
+            <button
+              onClick={() => setIsLogin(false)}
+              className="bg-white text-green-700 px-6 py-3 rounded-2xl font-black shadow-lg"
+            >
+              Logout
+            </button>
+          </div>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-6">
+          <div className="bg-white p-6 rounded-[30px] shadow-2xl border border-yellow-200">
+            <h2 className="text-2xl font-black text-green-700 mb-5">
+              ➕ Tambah Siswa
+            </h2>
+
+            <div className="space-y-4">
+              <input
+                type="text"
+                placeholder="Nama siswa"
+                value={namaSiswa}
+                onChange={(e) => setNamaSiswa(e.target.value)}
+                className="w-full p-4 rounded-2xl border-2 border-blue-200"
+              />
+
+              <input
+                type="text"
+                placeholder="Kelas"
+                value={kelas}
+                onChange={(e) => setKelas(e.target.value)}
+                className="w-full p-4 rounded-2xl border-2 border-blue-200"
+              />
+
+              <button
+                onClick={tambahSiswa}
+                className="w-full bg-gradient-to-r from-yellow-400 to-yellow-500 text-white py-4 rounded-2xl font-black shadow-xl hover:scale-105 transition-all duration-300"
+              >
+                Simpan Siswa
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-white p-6 rounded-[30px] shadow-2xl border border-green-200">
+            <h2 className="text-2xl font-black text-blue-700 mb-5">
+              📷 Scan QR Kamera HP
+            </h2>
+
+            <div
+              id="reader"
+              className="w-full overflow-hidden rounded-3xl border-4 border-green-300"
+            ></div>
+
+            <input
+              type="text"
+              placeholder="Hasil scan QR otomatis muncul"
+              value={scanId}
+              readOnly
+              className="mt-4 w-full p-4 rounded-2xl border-2 border-green-200 bg-gray-100"
+            />
+          </div>
+        </div>
+
+        <div className="mt-8 bg-white rounded-[30px] p-6 shadow-2xl">
+          <div className="flex flex-col md:flex-row justify-between items-center gap-4 mb-6">
+            <h2 className="text-3xl font-black text-green-700">
+              👨‍🎓 Data Siswa & QR Code
+            </h2>
+
+            <button
+              onClick={exportCSV}
+              className="bg-gradient-to-r from-blue-500 to-green-500 text-white px-6 py-3 rounded-2xl font-black shadow-xl"
+            >
+              Download Rekap CSV
+            </button>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-5">
+            {siswa.map((siswaItem, index) => (
+              <div
+                key={index}
+                className="bg-gradient-to-br from-green-100 via-blue-100 to-yellow-100 p-5 rounded-[30px] shadow-xl"
+              >
+                <div className="bg-white rounded-[25px] p-4 flex flex-col items-center">
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${siswaItem.id}`}
+                    alt="QR Code"
+                    className="rounded-2xl"
+                  />
+
+                  <h3 className="mt-4 text-xl font-black text-green-700 text-center">
+                    {siswaItem.nama}
+                  </h3>
+
+                  <p className="text-blue-700 font-bold mt-1">
+                    Kelas {siswaItem.kelas}
+                  </p>
+
+                  <div className="mt-3 bg-yellow-300 text-yellow-900 px-4 py-2 rounded-full font-black text-sm">
+                    {siswaItem.id}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-8 bg-white rounded-[30px] p-6 shadow-2xl">
+          <div className="flex flex-col md:flex-row justify-between items-center gap-4 mb-6">
+            <h2 className="text-3xl font-black text-blue-700">
+              📊 Rekap Absensi
+            </h2>
+
+            <select
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              className="p-3 rounded-2xl border-2 border-green-300"
+            >
+              <option value="harian">Harian</option>
+              <option value="mingguan">Mingguan</option>
+              <option value="bulanan">Bulanan</option>
+            </select>
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-green-100">
+            <table className="w-full">
+              <thead>
+                <tr className="bg-gradient-to-r from-green-500 to-blue-500 text-white">
+                  <th className="p-4 text-left">ID</th>
+                  <th className="p-4 text-left">Nama</th>
+                  <th className="p-4 text-left">Kelas</th>
+                  <th className="p-4 text-left">Tanggal</th>
+                  <th className="p-4 text-left">Jam</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {getFilteredAbsensi().map((item, index) => (
+                  <tr
+                    key={index}
+                    className="border-b hover:bg-yellow-50 transition-all duration-200"
+                  >
+                    <td className="p-4 font-bold text-green-700">
+                      {item.id}
+                    </td>
+                    <td className="p-4">{item.nama}</td>
+                    <td className="p-4">{item.kelas}</td>
+                    <td className="p-4">{item.tanggal}</td>
+                    <td className="p-4">{item.waktu}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="mt-10 text-center font-black text-green-700 text-lg">
+          ✨ Sistem E-Absensi Modern MI Madinatul Ulum ✨
+        </div>
+      </div>
+    </div>
+  );
+}
